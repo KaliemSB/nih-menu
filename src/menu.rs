@@ -35,7 +35,8 @@ const TEXT_SIZE: f32 = 14.;
 const LINE_HEIGHT: f32 = 20.;
 /// Line icons are `size-4`; application and window icons get a little more room.
 const LINE_ICON: f32 = 16.;
-const APP_ICON: f32 = 20.;
+/// Images are made at this size exactly, so they are drawn pixel for pixel.
+const APP_ICON: f32 = crate::icon::SIZE;
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -206,7 +207,6 @@ impl Menu {
         let muted = if selected { theme.selected_fg } else { theme.muted_foreground };
 
         let icon = entry.icon.as_ref().map(|icon| match icon {
-            Icon::File(path) => img(path.clone()).flex_none().size(px(APP_ICON)).into_any_element(),
             Icon::Image(image) => {
                 img(ImageSource::Render(image.clone())).flex_none().size(px(APP_ICON)).into_any_element()
             }
@@ -262,14 +262,18 @@ impl Render for Menu {
             if let Some(id) = crate::x11::window_id(window) {
                 crate::x11::take_keyboard(id);
             }
+            // Icons are made for the display's scale; on a change, the next lists are
+            // made at the new size (the daemon refreshes them after each menu).
+            crate::icon::set_scale(window.scale_factor());
         }
 
         let theme = self.spec.theme;
         let screen = window.viewport_size();
-        let width = self.spec.width.min(f32::from(screen.width) - 32.);
-        let left = (f32::from(screen.width) - width) / 2.;
+        let width = self.spec.width.min(f32::from(screen.width) - 32.).round();
+        // Whole pixels, so icons made at their exact size are not drawn between pixels.
+        let left = ((f32::from(screen.width) - width) / 2.).round();
         // `top-1/3`: the panel grows downwards, so it does not move while typing.
-        let top = f32::from(screen.height) / 3.;
+        let top = (f32::from(screen.height) / 3.).round();
         let rows = self.matched.len().min(self.spec.lines);
 
         let search = div()

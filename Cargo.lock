@@ -3150,6 +3150,7 @@ dependencies = [
  "image",
  "nucleo-matcher",
  "raw-window-handle",
+ "resvg",
  "serde",
  "smallvec",
  "toml 0.8.23",

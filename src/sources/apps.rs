@@ -6,9 +6,13 @@ use std::path::{Path, PathBuf};
 use freedesktop_desktop_entry::{DesktopEntry, Iter, default_paths, get_languages_from_env};
 
 use crate::entry::{Action, Entry, Icon};
+use crate::icon;
 
-/// Pixel size asked of the icon theme: rows show icons at 16 pixels, at least doubled.
-const ICON_SIZE: u16 = 48;
+/// Pixel size asked of the icon theme: twice the drawn size or more, so shrinking it has
+/// detail to work with.
+fn icon_size() -> u16 {
+    (icon::pixels() * 2).max(48).min(512) as u16
+}
 
 /// Every application a launcher should offer, sorted by name.
 pub fn load(icon_theme: Option<&str>) -> Vec<Entry> {
@@ -74,7 +78,11 @@ fn entry(desktop: &DesktopEntry, locales: &[String], themes: &[String]) -> Optio
         label: name.into(),
         detail: None,
         keywords: keywords.join(" "),
-        icon: desktop.icon().and_then(|icon| find_icon(icon, themes)).map(Icon::File),
+        icon: desktop
+            .icon()
+            .and_then(|icon| find_icon(icon, themes))
+            .and_then(|path| icon::load(&path))
+            .map(Icon::Image),
         action: Action::Launch {
             id: desktop.id().to_string(),
             argv,
@@ -99,7 +107,8 @@ pub fn find_icon(name: &str, themes: &[String]) -> Option<PathBuf> {
     if name.starts_with('/') {
         return Path::new(name).is_file().then(|| PathBuf::from(name));
     }
-    themes.iter().find_map(|theme| freedesktop_icons::lookup(name).with_size(ICON_SIZE).with_theme(theme).with_cache().find())
+    let size = icon_size();
+    themes.iter().find_map(|theme| freedesktop_icons::lookup(name).with_size(size).with_theme(theme).with_cache().find())
         .or_else(|| {
             // Some applications install their icon straight into pixmaps.
             ["png", "svg", "xpm"]

@@ -5,6 +5,7 @@ mod color;
 mod config;
 mod entry;
 mod history;
+mod icon;
 mod input;
 mod launch;
 mod matcher;

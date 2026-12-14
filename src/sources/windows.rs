@@ -4,7 +4,6 @@ use std::error::Error;
 use std::sync::Arc;
 
 use gpui::RenderImage;
-use smallvec::smallvec;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window,
@@ -12,10 +11,8 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 
 use crate::entry::{Action, Entry, Icon};
+use crate::icon;
 use crate::sources::apps;
-
-/// Icons from the window itself are picked at this size or the nearest above it.
-const ICON_SIZE: u32 = 32;
 
 struct Atoms {
     client_list_stacking: Atom,
@@ -124,9 +121,23 @@ fn list(applications: &[Entry]) -> Result<Vec<Entry>, Box<dyn Error>> {
     Ok(entries)
 }
 
-/// The window's `_NET_WM_ICON`: sizes one after another as width, height, then ARGB pixels.
-/// Picks the smallest at least [`ICON_SIZE`] wide, or the largest there is.
+/// The window's `_NET_WM_ICON`, resized to the drawn size.
 fn own_icon(data: &[u32]) -> Option<Arc<RenderImage>> {
+    let (width, height, pixels) = pick_icon(data, icon::pixels() * 2)?;
+    // ARGB as a little-endian u32 is B, G, R, A in memory; the image wants R, G, B, A.
+    let rgba: Vec<u8> = pixels
+        .iter()
+        .flat_map(|pixel| {
+            let [b, g, r, a] = pixel.to_le_bytes();
+            [r, g, b, a]
+        })
+        .collect();
+    Some(icon::from_rgba(image::RgbaImage::from_raw(width, height, rgba)?))
+}
+
+/// Of the sizes in `_NET_WM_ICON`, one after another as width, height, then ARGB pixels:
+/// the smallest at least `wanted` wide, or the largest there is.
+fn pick_icon(data: &[u32], wanted: u32) -> Option<(u32, u32, &[u32])> {
     let mut best: Option<(u32, u32, &[u32])> = None;
     let mut rest = data;
     while let [width, height, pixels @ ..] = rest {
@@ -138,17 +149,13 @@ fn own_icon(data: &[u32]) -> Option<Arc<RenderImage>> {
         best = match best {
             None => Some(candidate),
             Some(current) => {
-                let better = if current.0 >= ICON_SIZE { *width >= ICON_SIZE && *width < current.0 } else { *width > current.0 };
+                let better = if current.0 >= wanted { *width >= wanted && *width < current.0 } else { *width > current.0 };
                 Some(if better { candidate } else { current })
             }
         };
         rest = &pixels[count..];
     }
-    let (width, height, pixels) = best?;
-    // ARGB as a little-endian u32 is the BGRA byte order GPUI draws.
-    let bgra: Vec<u8> = pixels.iter().flat_map(|pixel| pixel.to_le_bytes()).collect();
-    let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
-    Some(Arc::new(RenderImage::new(smallvec![image::Frame::new(buffer)])))
+    best
 }
 
 /// Ask the window manager to focus `window`, switching to its workspace.
@@ -171,15 +178,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_icon_closest_above_32_pixels_is_picked() {
+    fn the_icon_closest_above_the_wanted_size_is_picked_and_resized() {
         let mut data = vec![16, 16];
         data.extend(std::iter::repeat_n(0xff00_00ff, 256));
         data.extend([48, 48]);
         data.extend(std::iter::repeat_n(0xffff_0000, 48 * 48));
         data.extend([128, 128]);
         data.extend(std::iter::repeat_n(0, 128 * 128));
+        assert_eq!(pick_icon(&data, 40).unwrap().0, 48);
+        assert_eq!(pick_icon(&data, 200).unwrap().0, 128);
+
+        // Drawn at the icon size, opaque red (ARGB 0xffff0000) in GPUI's BGRA.
         let icon = own_icon(&data).unwrap();
-        assert_eq!(icon.size(0).width.0, 48);
+        assert_eq!(icon.size(0).width.0 as u32, icon::pixels());
+        assert_eq!(&icon.as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
     }
 
     #[test]

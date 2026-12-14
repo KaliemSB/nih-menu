@@ -19,9 +19,7 @@ pub struct Entry {
 
 #[derive(Clone, Debug)]
 pub enum Icon {
-    /// An image file: PNG, SVG, ...
-    File(PathBuf),
-    /// Pixels, such as a window's own icon.
+    /// Pixels at the size they are drawn at: see [`crate::icon`].
     Image(Arc<RenderImage>),
     /// One of the built-in line icons, by asset path.
     Builtin(&'static str),
