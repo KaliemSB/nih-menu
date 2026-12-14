@@ -1,6 +1,6 @@
 [package]
 name = "nih-menu"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "A launcher and dmenu replacement for X11 that looks like the shadcn/ui command menu"
 license = "MIT"
