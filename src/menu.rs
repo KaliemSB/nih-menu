@@ -210,12 +210,19 @@ impl Menu {
             Icon::Image(image) => {
                 img(ImageSource::Render(image.clone())).flex_none().size(px(APP_ICON)).into_any_element()
             }
-            Icon::Builtin(path) => svg()
-                .path(*path)
+            // A line icon in a tile the size of an application icon, so commands and
+            // windows without an icon line up with, and weigh the same as, applications.
+            Icon::Builtin(path) => div()
                 .flex_none()
-                .size(px(LINE_ICON))
-                .mx(px((APP_ICON - LINE_ICON) / 2.))
-                .text_color(muted)
+                .size(px(APP_ICON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px((theme.radius * 0.6).round()))
+                .border_1()
+                .border_color(theme.border)
+                .bg(if selected { theme.popover } else { theme.selected_bg })
+                .child(svg().path(*path).size(px(LINE_ICON)).text_color(muted))
                 .into_any_element(),
         });
         let highlight = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
