@@ -1,8 +1,12 @@
 # nih-menu configuration.
 #
-# Copy to ~/.config/nih-menu/config.toml (or $XDG_CONFIG_HOME/nih-menu/config.toml).
+# Copy to ~/.config/nih/menu/config.toml (or $XDG_CONFIG_HOME/nih/menu/config.toml).
 # It is read each time a menu opens: changes apply to the next one, and a mistake is
 # reported by `nih-menu` instead of opening the menu.
+#
+# theme, theme_file, [colors] and font can also go in ~/.config/nih/config.toml, which
+# every nih program reads (nih-menu, nih-notifyd): one theme for all of them. Set here,
+# they override the shared ones; [colors] go on top of the shared [colors] one by one.
 
 # dark or light: the built-in theme, shadcn/ui's neutral one, and which block of a theme
 # file applies.
@@ -13,7 +17,7 @@ theme = "dark"
 # on top of :root). Colors can be in any CSS format, including Tailwind 3's `240 10% 4%`
 # and Tailwind 4's oklch(). The same files work in nih-notifyd.
 # `~/` is your home directory; a relative path starts from this file's directory.
-# theme_file = "~/.config/nih-notifyd/theme.css"
+# theme_file = "~/.config/nih/theme.css"
 
 # Single variables, laid over the built-in theme and the theme file. The menu uses:
 #   popover, popover-foreground   panel background and text

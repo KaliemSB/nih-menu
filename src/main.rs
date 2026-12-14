@@ -45,7 +45,9 @@ example from your i3 configuration) and even the first menu opens at once.
 
 Options:
   -c, --config PATH  Read this configuration file instead of
-                     $XDG_CONFIG_HOME/nih-menu/config.toml
+                     $XDG_CONFIG_HOME/nih/menu/config.toml. The file
+                     shared by the nih programs, $XDG_CONFIG_HOME/nih/config.toml,
+                     is read either way
   -h, --help         Print this help
   -V, --version      Print the version";
 

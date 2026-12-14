@@ -89,8 +89,24 @@ Errors from the daemon itself go to `~/.local/state/nih-menu/daemon.log`.
 
 ## Configure
 
-See [`config.example.toml`](config.example.toml): theme and theme file, colors, font,
-width, rows, overlay, terminal and icon theme. The file is read each time a menu opens.
+Two files, both optional, read each time a menu opens:
+
+- `~/.config/nih/config.toml`, shared by every nih program: `theme`, `theme_file`,
+  `[colors]` and `font`. One theme for the menu and nih-notifyd's toasts.
+- `~/.config/nih/menu/config.toml`, the menu's own: the same four, which override the
+  shared ones, plus width, rows, overlay, terminal and icon theme. See
+  [`config.example.toml`](config.example.toml).
+
+```toml
+# ~/.config/nih/config.toml
+theme = "dark"
+theme_file = "theme.css"   # next to this file: ~/.config/nih/theme.css
+```
+
+The theme is built in layers: shadcn/ui's neutral theme, the shared theme file, the
+shared `[colors]`, the menu's theme file, the menu's `[colors]`. In the shared
+`[colors]`, a variable the menu does not use (such as `primary`, which toasts use) is
+skipped; in the menu's own file it is an error.
 
 ## License
 
