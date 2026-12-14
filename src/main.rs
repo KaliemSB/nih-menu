@@ -123,11 +123,17 @@ impl Daemon {
 
     async fn open(&mut self, request: Request, reply: Sender<Response>, cx: &mut AsyncApp) {
         // A second request while a menu is open closes it: one key binding toggles the menu.
+        // Not before the menu has the keyboard, though: until then the binding may still be
+        // held down, and its key repeat would close the menu it just opened.
+        if self.current.is_some() && !x11::has_keyboard() {
+            reply.try_send(Response::Cancelled).ok();
+            return;
+        }
         if let Some(current) = self.current.take() {
             current.window.update(cx, |_, window, _| window.remove_window()).ok();
             current.reply.try_send(Response::Cancelled).ok();
             reply.try_send(Response::Cancelled).ok();
-            x11::restore_input_focus();
+            x11::release_keyboard();
             return;
         }
         let config = match Config::load(&self.config_path) {
@@ -187,7 +193,7 @@ impl Daemon {
             ..Default::default()
         };
         let (outcome_sender, outcome) = async_channel::bounded(1);
-        let opened = cx.open_window(options, move |window, cx| cx.new(|cx| Menu::new(spec, outcome_sender, window, cx)));
+        let opened = cx.open_window(options, move |_, cx| cx.new(|cx| Menu::new(spec, outcome_sender, cx)));
         let window = match opened.await {
             Ok(window) => window,
             Err(error) => {
@@ -220,6 +226,8 @@ impl Daemon {
         let Some(current) = self.current.take() else {
             return;
         };
+        // First, so a launched program or a focused window gets the keyboard.
+        x11::release_keyboard();
         let response = match self.act(&current, outcome) {
             Ok(Some(text)) => Response::Selected(text),
             Ok(None) => Response::Cancelled,
@@ -239,25 +247,17 @@ impl Daemon {
         let maybe_in_terminal =
             |argv: Vec<String>, wanted: bool| if wanted { launch::in_terminal(argv, terminal) } else { Ok(argv) };
         match outcome {
-            Outcome::Cancelled => {
-                x11::restore_input_focus();
-                Ok(None)
-            }
+            Outcome::Cancelled => Ok(None),
             Outcome::Chosen { index, terminal: wanted } => {
                 let entry = &current.entries[index];
                 match &entry.action {
-                    Action::Print(text) => {
-                        x11::restore_input_focus();
-                        Ok(Some(text.clone()))
-                    }
+                    Action::Print(text) => Ok(Some(text.clone())),
                     Action::Launch { id, argv, terminal: needs_terminal, directory } => {
-                        x11::restore_input_focus();
                         launch::spawn(&maybe_in_terminal(argv.clone(), *needs_terminal || wanted)?, directory.as_deref())?;
                         self.history.record(current.mode, id);
                         Ok(Some(entry.label.to_string()))
                     }
                     Action::Run(command) => {
-                        x11::restore_input_focus();
                         launch::spawn(&maybe_in_terminal(launch::shell(command), wanted)?, None)?;
                         self.history.record(current.mode, command);
                         Ok(Some(command.clone()))
@@ -269,7 +269,6 @@ impl Daemon {
                 }
             }
             Outcome::Typed { text, terminal: wanted } => {
-                x11::restore_input_focus();
                 if text.trim().is_empty() {
                     return Ok(None);
                 }

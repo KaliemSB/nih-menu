@@ -70,7 +70,7 @@ bindsym $mod+Shift+d exec --no-startup-id nih-menu -show run
 bindsym $mod+Tab exec --no-startup-id nih-menu -show windows
 ```
 
-Pressing the binding again while a menu is open closes it.
+Pressing the binding again while a menu is open closes it, as does Escape.
 
 | Key | Does |
 |---|---|

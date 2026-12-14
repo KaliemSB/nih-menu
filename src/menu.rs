@@ -92,28 +92,21 @@ pub struct Menu {
     last_query: String,
     scroll: UniformListScrollHandle,
     outcome: Option<Sender<Outcome>>,
-    /// Set once the window has had focus: losing it afterwards closes the menu.
-    was_active: bool,
     focused_once: bool,
 }
 
 impl Menu {
-    pub fn new(spec: Spec, outcome: Sender<Outcome>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(spec: Spec, outcome: Sender<Outcome>, cx: &mut Context<Self>) -> Self {
         let theme = spec.theme;
         let placeholder = spec.placeholder.clone();
         let query = spec.query.clone();
         let input = cx.new(|cx| {
             TextInput::new(placeholder, theme.muted_foreground, fade(theme.popover_foreground, 0.2), &query, cx)
         });
+        // No closing when the window loses the focus: GPUI cannot tell a real loss from the
+        // window manager's grab around a key binding, which closed the menu the moment the
+        // keys were let go. The menu holds the keyboard and covers the screen instead.
         cx.observe(&input, |menu, _, cx| menu.refilter(cx)).detach();
-        cx.observe_window_activation(window, |menu, window, cx| {
-            if window.is_window_active() {
-                menu.was_active = true;
-            } else if menu.was_active {
-                menu.finish(Outcome::Cancelled, window, cx);
-            }
-        })
-        .detach();
 
         let matched = matcher::filter(&spec.entries, &query, &spec.bonus);
         Self {
@@ -124,7 +117,6 @@ impl Menu {
             last_query: query,
             scroll: UniformListScrollHandle::new(),
             outcome: Some(outcome),
-            was_active: false,
             focused_once: false,
         }
     }
@@ -266,9 +258,9 @@ impl Render for Menu {
         if !self.focused_once {
             self.focused_once = true;
             window.focus(&self.input.focus_handle(cx), cx);
-            // An override-redirect window gets no focus from the window manager: take it.
+            // An override-redirect window gets no focus from the window manager: take the keyboard.
             if let Some(id) = crate::x11::window_id(window) {
-                crate::x11::take_input_focus(id);
+                crate::x11::take_keyboard(id);
             }
         }
 
