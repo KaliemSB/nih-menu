@@ -1,0 +1,38 @@
+[package]
+name = "nih-menu"
+version = "0.1.0"
+edition = "2024"
+description = "A launcher and dmenu replacement for X11 that looks like the shadcn/ui command menu"
+license = "MIT"
+
+# The client, `nih-menu`, is what scripts and key bindings run: it uses only the standard
+# library so it starts at once, and hands the work to the daemon.
+[[bin]]
+name = "nih-menu"
+path = "src/bin/nih-menu.rs"
+
+# The daemon keeps GPUI and the GPU ready, so a menu opens in about 50 ms.
+[[bin]]
+name = "nih-menud"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["x11"] }
+x11rb = { version = "0.13", features = ["image"] }
+raw-window-handle = "0.6"
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+cssparser = "0.38"
+csscolorparser = "0.9"
+nucleo-matcher = "0.3"
+freedesktop-desktop-entry = "0.8"
+freedesktop-icons = "0.4"
+unicode-segmentation = "1"
+image = { version = "0.25", default-features = false }
+smallvec = "1"
+
+[profile.release]
+lto = "thin"
+strip = true

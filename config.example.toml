@@ -1,0 +1,48 @@
+# nih-menu configuration.
+#
+# Copy to ~/.config/nih-menu/config.toml (or $XDG_CONFIG_HOME/nih-menu/config.toml).
+# It is read each time a menu opens: changes apply to the next one, and a mistake is
+# reported by `nih-menu` instead of opening the menu.
+
+# dark or light: the built-in theme, shadcn/ui's neutral one, and which block of a theme
+# file applies.
+theme = "dark"
+
+# Any shadcn/ui theme: a CSS file of shadcn/ui's variables, as you would paste into
+# globals.css. Variables can be bare or inside `:root { }` (light) and `.dark { }` (dark,
+# on top of :root). Colors can be in any CSS format, including Tailwind 3's `240 10% 4%`
+# and Tailwind 4's oklch(). The same files work in nih-notifyd.
+# `~/` is your home directory; a relative path starts from this file's directory.
+# theme_file = "~/.config/nih-notifyd/theme.css"
+
+# Single variables, laid over the built-in theme and the theme file. The menu uses:
+#   popover, popover-foreground   panel background and text
+#   foreground                    the chosen row's text, and the panel's outline at 10%
+#   muted                         the chosen row's background
+#   muted-foreground              placeholder, heading, shortcuts, icons
+#   input                         the search field, at 30%
+#   border                        separators
+#   radius                        corners: rows and search field; the panel adds 4px
+# [colors]
+# muted = "#313244"
+# radius = "0.5rem"
+
+# Font family. Unset: Geist if installed (or its Nerd Font build), then the system UI
+# font, then Inter, Noto Sans, Cantarell, DejaVu Sans or Liberation Sans.
+# font = "Inter"
+
+# Width of the panel in pixels, and how many rows show before the list scrolls.
+# `nih-menu -l N` overrides lines for one menu.
+# width = 512
+# lines = 9
+
+# Color laid over the screen behind the panel. "transparent" for none.
+# overlay = "rgb(0 0 0 / 10%)"
+
+# Command that runs a program in a terminal, for applications that need one and
+# Ctrl+Enter; the program is appended. Unset: the first found of kitty, alacritty,
+# foot, wezterm, ghostty, i3-sensible-terminal and xterm.
+# terminal = "alacritty -e"
+
+# Icon theme for application icons. Unset: GTK's, then hicolor and Adwaita.
+# icon_theme = "Papirus-Dark"
