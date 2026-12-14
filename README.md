@@ -2,7 +2,8 @@
 
 A launcher and dmenu replacement for X11 that looks like the
 [shadcn/ui](https://ui.shadcn.com) command menu. Written in Rust with
-[GPUI](https://github.com/zed-industries/gpui), the UI framework behind the Zed editor.
+[GPUI](https://github.com/zed-industries/gpui), the UI framework behind the Zed editor,
+and [gpuicn](https://github.com/karyalabs/gpuicn), shadcn/ui's components for GPUI.
 Inspired by [rofi](https://github.com/davatorium/rofi). A sibling of
 [nih-notifyd](https://github.com/KaliemSB/nih-notifyd).
 
@@ -80,14 +81,16 @@ muted = "#313244"       # the chosen row
 radius = "0"            # square corners
 ```
 
-- **Any shadcn/ui theme file works unchanged.** Variables the menu does not use, such as
-  `--chart-1` or `--sidebar`, are ignored.
+- **Any shadcn/ui theme file works unchanged.** Declarations that are not shadcn/ui
+  colors or `--radius`, such as `--font-sans` or `--shadow-md`, are ignored.
 - **Every color format in those files is understood**: the Tailwind 3 style `240 10% 4%`,
   `hsl()`, Tailwind 4's `oklch()`, `rgb()`, hex and color names, with alpha.
-- The menu uses `popover`, `popover-foreground`, `foreground`, `muted`,
-  `muted-foreground`, `input`, `border` and `radius`. In the shared `[colors]`, a
-  variable only nih-notifyd uses (such as `primary`) is skipped; in the menu's own file
-  it is an error.
+- Every shadcn/ui variable (`background`, `primary`, `muted`, `ring`, `chart-1`,
+  `sidebar`, ...) goes to the components, as in shadcn/ui; what shows in the menu is
+  mostly `popover`, `popover-foreground`, `foreground`, `muted`, `muted-foreground`,
+  `border`, `ring` (the text selection) and `radius`. In the shared `[colors]`, a name
+  that is not a shadcn/ui variable is skipped, so other nih programs can have their own;
+  in the menu's own file it is an error.
 
 ## Requirements
 
@@ -95,9 +98,10 @@ radius = "0"            # square corners
 - **A compositor**, for example [picom](https://github.com/yshui/picom). The rounded
   panel and the overlay rely on transparency; without one they are drawn black.
 - **A GPU with Vulkan.** GPUI renders on the GPU.
-- **A font with a real bold face.** GPUI treats a variable font as a single weight.
-  [Geist](https://github.com/vercel/geist-font) (static files, not the variable one) is
-  what shadcn/ui uses, and is picked first when installed.
+
+[Geist](https://github.com/vercel/geist-font), the typeface shadcn/ui uses, is built in.
+A `font` you configure instead needs a real bold face: GPUI treats a variable font as a
+single weight.
 
 ## Install
 
@@ -229,10 +233,13 @@ Compared to rofi, and in general:
   everything.
 - [shadcn/ui](https://ui.shadcn.com), whose command menu and dialog the look is ported
   from.
+- [gpuicn](https://github.com/karyalabs/gpuicn) by Karya Labs, shadcn/ui's components and
+  theme for GPUI, which the menu is built from, and
+  [GPUI Kit](https://github.com/longbridge/gpui-kit) under it.
 - [nucleo](https://github.com/helix-editor/nucleo), the Helix editor's fuzzy matcher.
-- [Lucide](https://lucide.dev) for the icons (ISC license, see `assets/icons/LICENSE`).
-- [Geist](https://github.com/vercel/geist-font) by Vercel, the typeface it is meant to
-  be seen in.
+- [Lucide](https://lucide.dev) for the icons, through gpui-icons (ISC license).
+- [Geist](https://github.com/vercel/geist-font) by Vercel, the typeface, bundled by
+  gpuicn (SIL Open Font License).
 
 ## License
 

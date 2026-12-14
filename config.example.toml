@@ -19,20 +19,22 @@ theme = "dark"
 # `~/` is your home directory; a relative path starts from this file's directory.
 # theme_file = "~/.config/nih/theme.css"
 
-# Single variables, laid over the built-in theme and the theme file. The menu uses:
+# Single variables, laid over the built-in theme and the theme file. Any shadcn/ui
+# variable is accepted (background, primary, accent, ring, chart-1, sidebar, ...) and goes
+# to the components; the ones that show in the menu are:
 #   popover, popover-foreground   panel background and text
 #   foreground                    the chosen row's text, and the panel's outline at 10%
 #   muted                         the chosen row's background
-#   muted-foreground              placeholder, heading, shortcuts, icons
-#   input                         the search field, at 30%
-#   border                        separators
-#   radius                        corners: rows and search field; the panel adds 4px
+#   muted-foreground              placeholder, heading, details, icons
+#   border                        the line under the search field, icon tiles
+#   ring                          selected text in the search field, at 30%
+#   radius                        corners: rows 0.8x, the panel 1.4x, as shadcn/ui's scale
 # [colors]
 # muted = "#313244"
 # radius = "0.5rem"
 
-# Font family. Unset: Geist if installed (or its Nerd Font build), then the system UI
-# font, then Inter, Noto Sans, Cantarell, DejaVu Sans or Liberation Sans.
+# Font family, if installed; it needs a real bold face. Unset: Geist, shadcn/ui's
+# typeface, which is built in.
 # font = "Inter"
 
 # Width of the panel in pixels, and how many rows show before the list scrolls.
