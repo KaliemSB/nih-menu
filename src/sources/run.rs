@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 
+use gpui_icons::LucideIcon;
+
 use crate::entry::{Action, Entry, Icon};
 
 pub fn load() -> Vec<Entry> {
@@ -24,7 +26,7 @@ pub fn load() -> Vec<Entry> {
     names
         .into_iter()
         .map(|name| Entry {
-            icon: Some(Icon::Builtin("icons/square-terminal.svg")),
+            icon: Some(Icon::Builtin(LucideIcon::SquareTerminal)),
             ..Entry::text(name.clone(), Action::Run(name))
         })
         .collect()

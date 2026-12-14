@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{RenderImage, SharedString};
+use gpui_icons::LucideIcon;
+use gpui_kit::{RenderImage, SharedString};
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -21,8 +22,8 @@ pub struct Entry {
 pub enum Icon {
     /// Pixels at the size they are drawn at: see [`crate::icon`].
     Image(Arc<RenderImage>),
-    /// One of the built-in line icons, by asset path.
-    Builtin(&'static str),
+    /// A Lucide line icon, as shadcn/ui uses.
+    Builtin(LucideIcon),
 }
 
 #[derive(Clone, Debug, PartialEq)]

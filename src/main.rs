@@ -6,7 +6,6 @@ mod config;
 mod entry;
 mod history;
 mod icon;
-mod input;
 mod launch;
 mod matcher;
 mod menu;
@@ -17,7 +16,6 @@ mod sources;
 mod theme;
 mod x11;
 
-use std::borrow::Cow;
 use std::io::BufReader;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -25,12 +23,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
-use gpui::{
-    App, AssetSource, AsyncApp, Bounds, Context, Font, FontStyle, FontWeight, QuitMode, Render,
-    SharedString, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, div, font, point, prelude::*, px, size,
+use gpui_icons::LucideAssetSource;
+use gpui_kit::{
+    App, AsyncApp, Bounds, Context, QuitMode, Render, SharedString, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, platform::application, point, prelude::*, px,
+    size,
 };
-use gpui_platform::application;
+use gpuicn::app::AppConfig;
+use gpuicn::theme::{Appearance, UiTheme};
 
 use config::Config;
 use entry::{Action, Entry};
@@ -51,24 +51,6 @@ Options:
                      is read either way
   -h, --help         Print this help
   -V, --version      Print the version";
-
-struct Assets;
-
-impl AssetSource for Assets {
-    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        let bytes: Option<&'static [u8]> = match path {
-            "icons/search.svg" => Some(include_bytes!("../assets/icons/search.svg")),
-            "icons/square-terminal.svg" => Some(include_bytes!("../assets/icons/square-terminal.svg")),
-            "icons/app-window.svg" => Some(include_bytes!("../assets/icons/app-window.svg")),
-            _ => None,
-        };
-        Ok(bytes.map(Cow::Borrowed))
-    }
-
-    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(Vec::new())
-    }
-}
 
 enum Command {
     /// A client asks for a menu; the answer goes to `reply`.
@@ -163,7 +145,14 @@ impl Daemon {
             Mode::Run => (Some("Commands"), "Run a command..."),
             Mode::Windows => (Some("Windows"), "Search windows..."),
         };
-        let font_family = cx.update(|cx| choose_font(cx, config.font.as_deref()));
+        // The components read the theme from the app: install this menu's before it opens.
+        cx.update(|cx| {
+            let mut theme = config.theme.clone();
+            let font = choose_font(cx, config.font.as_deref());
+            theme.fonts.body = font.clone();
+            theme.fonts.heading = font;
+            UiTheme::set(cx, theme);
+        });
         let spec = Spec {
             entries: entries.clone(),
             bonus,
@@ -171,8 +160,6 @@ impl Daemon {
             placeholder: request.prompt.clone().map_or(placeholder.into(), Into::into),
             query: request.query.clone().unwrap_or_default(),
             lines: request.lines.unwrap_or(config.lines).max(1),
-            theme: config.theme,
-            font_family,
             width: config.width,
             overlay: config.overlay,
         };
@@ -196,7 +183,7 @@ impl Daemon {
             ..Default::default()
         };
         let (outcome_sender, outcome) = async_channel::bounded(1);
-        let opened = cx.open_window(options, move |_, cx| cx.new(|cx| Menu::new(spec, outcome_sender, cx)));
+        let opened = cx.open_window(options, move |window, cx| cx.new(|cx| Menu::new(spec, outcome_sender, window, cx)));
         let window = match opened.await {
             Ok(window) => window,
             Err(error) => {
@@ -292,34 +279,16 @@ impl Daemon {
     }
 }
 
-/// Pick the font: the configured one if installed, otherwise Geist (shadcn/ui's typeface,
-/// or its Nerd Font build), otherwise the system UI font if it has a bold face.
+/// Pick the font: the configured one if installed, otherwise the theme's, Geist
+/// (shadcn/ui's typeface), which gpuicn bundles in regular, medium and semibold.
 fn choose_font(cx: &App, configured: Option<&str>) -> SharedString {
-    const SYSTEM: &str = ".SystemUIFont";
-    const PREFERRED: [&str; 3] = ["Geist", "GeistMono Nerd Font Propo", "GeistMono Nerd Font"];
-    const FALLBACKS: [&str; 5] = ["Inter", "Noto Sans", "Cantarell", "DejaVu Sans", "Liberation Sans"];
-
-    let text_system = cx.text_system();
-    let installed = text_system.all_font_names();
     if let Some(family) = configured {
-        if installed.iter().any(|name| name == family) {
+        if cx.text_system().all_font_names().iter().any(|name| name == family) {
             return family.to_string().into();
         }
         eprintln!("nih-menud: font {family:?} is not installed, using the default");
     }
-    let has_bold = |family: &str| {
-        let regular = font(family.to_string());
-        let bold = Font { weight: FontWeight::SEMIBOLD, style: FontStyle::Normal, ..regular.clone() };
-        text_system.resolve_font(&regular) != text_system.resolve_font(&bold)
-    };
-    let usable = |family: &&str| installed.iter().any(|name| name == family) && has_bold(family);
-    if let Some(family) = PREFERRED.into_iter().find(usable) {
-        return family.into();
-    }
-    if has_bold(SYSTEM) {
-        return SYSTEM.into();
-    }
-    FALLBACKS.into_iter().find(usable).unwrap_or(SYSTEM).into()
+    UiTheme::neutral_dark().fonts.body
 }
 
 /// An invisible window, opened once at start and closed again: the first window pays for
@@ -420,8 +389,11 @@ fn main() {
         }
     });
 
-    application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
-        input::bind_keys(cx);
+    application().with_assets(LucideAssetSource).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        // gpuicn: its components, the bundled Geist fonts and a theme, replaced by the
+        // configured one each time a menu opens. The menu opens its own windows.
+        AppConfig::new("nih-menu").appearance(Appearance::Dark).install(cx);
+        // After gpuicn's, so the menu's keys win over its input's.
         menu::bind_keys(cx);
         prewarm(cx);
         cx.spawn(async move |cx| daemon.run(inbox, cx).await).detach();

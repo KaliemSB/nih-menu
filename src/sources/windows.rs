@@ -3,7 +3,8 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use gpui::RenderImage;
+use gpui_icons::LucideIcon;
+use gpui_kit::RenderImage;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window,
@@ -101,7 +102,7 @@ fn list(applications: &[Entry]) -> Result<Vec<Entry>, Box<dyn Error>> {
         let icon = application
             .and_then(|application| application.icon.clone())
             .or_else(|| own_icon(&cardinals(window, atoms.icon, AtomEnum::CARDINAL, 1 << 20)).map(Icon::Image))
-            .or(Some(Icon::Builtin("icons/app-window.svg")));
+            .or(Some(Icon::Builtin(LucideIcon::AppWindow)));
         let label = if title.is_empty() { class.clone() } else { title };
         let application_name = application.map(|application| application.label.to_string()).unwrap_or_default();
         let entry = Entry {

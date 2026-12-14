@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use gpui::RenderImage;
+use gpui_kit::RenderImage;
 use image::imageops::{self, FilterType};
 use image::{Rgba32FImage, RgbaImage};
 use resvg::{tiny_skia, usvg};

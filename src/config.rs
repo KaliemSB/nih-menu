@@ -12,15 +12,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::Hsla;
+use gpui_kit::Hsla;
+use gpuicn::theme::UiTheme;
 use serde::Deserialize;
 
 use crate::color::parse_color;
-use crate::theme::{Layer, Theme};
+use crate::theme::{self, Layer};
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    pub theme: Theme,
+    pub theme: UiTheme,
     /// Font family; chosen automatically when unset.
     pub font: Option<String>,
     /// Width of the panel in pixels.
@@ -38,7 +39,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            theme: Theme::dark(),
+            theme: theme::dark(),
             font: None,
             // shadcn/ui's `max-w-lg`.
             width: 512.,
@@ -185,7 +186,7 @@ impl Config {
                 let [r, g, b, a] = parse_color(&text)
                     .ok_or_else(|| format!("{own_place}overlay: {text:?} is not a CSS color"))?;
                 let channel = |value: u8| f32::from(value) / 255.;
-                gpui::Rgba { r: channel(r), g: channel(g), b: channel(b), a: channel(a) }.into()
+                gpui_kit::Rgba { r: channel(r), g: channel(g), b: channel(b), a: channel(a) }.into()
             }
         };
         let terminal = file
@@ -206,7 +207,7 @@ impl Config {
 }
 
 /// The theme from each file's theme file and colors, in order.
-fn theme_from(dark: bool, looks: &[Look]) -> Result<Theme, String> {
+fn theme_from(dark: bool, looks: &[Look]) -> Result<UiTheme, String> {
     let mut sheets = Vec::new();
     for look in looks {
         let sheet = match &look.theme_file {
@@ -228,7 +229,7 @@ fn theme_from(dark: bool, looks: &[Look]) -> Result<Theme, String> {
         let colors_place = format!("{}colors.", place(look.path));
         layers.push(Layer::Colors { colors, place: colors_place, shared: look.shared });
     }
-    Theme::resolve_layers(dark, &layers)
+    theme::resolve_layers(dark, &layers)
 }
 
 /// A path from the configuration: `~/` is the home directory, and a relative path starts
@@ -271,7 +272,7 @@ mod tests {
     fn the_menus_file_overrides_the_shared_one() {
         let shared = "theme = \"light\"\nfont = \"Inter\"\n[colors]\npopover = \"#ff0000\"\nradius = \"4px\"";
         let config = both(shared, "").unwrap();
-        assert_eq!(config.theme, Theme::resolve(false, None, &[
+        assert_eq!(config.theme, theme::resolve(false, None, &[
             ("popover".into(), "#ff0000".into()),
             ("radius".into(), "4px".into()),
         ]).unwrap());
@@ -279,7 +280,7 @@ mod tests {
 
         // Its own theme, font and colors win; the shared colors it does not set stay.
         let config = both(shared, "theme = \"dark\"\nfont = \"Geist\"\n[colors]\nradius = \"0\"").unwrap();
-        assert_eq!(config.theme, Theme::resolve(true, None, &[
+        assert_eq!(config.theme, theme::resolve(true, None, &[
             ("popover".into(), "#ff0000".into()),
             ("radius".into(), "0".into()),
         ]).unwrap());
@@ -292,9 +293,11 @@ mod tests {
         assert!(both("theme = \"blue\"", "").unwrap_err().starts_with("nih/config.toml: theme: "));
         assert!(both("[colors]\nmuted = \"x\"", "").unwrap_err().starts_with("nih/config.toml: colors.muted: "));
         // Colors only other programs use are fine in the shared file, if they are colors.
-        assert!(both("[colors]\nprimary = \"#f5c2e7\"", "").is_ok());
-        assert!(both("[colors]\nprimary = \"x\"", "").unwrap_err().starts_with("nih/config.toml: colors.primary: "));
-        assert!(both("", "[colors]\nprimary = \"#f5c2e7\"").unwrap_err().contains("not a variable the menu uses"));
+        assert!(both("[colors]\nurgent = \"#f5c2e7\"", "").is_ok());
+        assert!(both("[colors]\nurgent = \"x\"", "").unwrap_err().starts_with("nih/config.toml: colors.urgent: "));
+        assert!(both("", "[colors]\nurgent = \"#f5c2e7\"").unwrap_err().contains("not a shadcn/ui theme variable"));
+        // Every shadcn/ui variable goes to the components.
+        assert!(both("", "[colors]\nprimary = \"#f5c2e7\"").is_ok());
         assert!(both("", "lines = 0").unwrap_err().starts_with("nih/menu/config.toml: lines: "));
         assert!(both("", "theme_file = \"missing.css\"").unwrap_err().starts_with(
             "nih/menu/config.toml: theme_file: nih/menu/missing.css: "
@@ -304,7 +307,7 @@ mod tests {
     #[test]
     fn an_empty_file_means_defaults() {
         let config = config("");
-        assert_eq!(config.theme, Theme::dark());
+        assert_eq!(config.theme, theme::dark());
         assert_eq!((config.width, config.lines), (512., 9));
         assert!(config.terminal.is_none());
     }
@@ -315,7 +318,8 @@ mod tests {
             "theme = \"light\"\nwidth = 640\nlines = 12\noverlay = \"transparent\"\n\
              terminal = \"alacritty -e\"\n[colors]\nradius = \"0\"",
         );
-        assert_eq!(config.theme.radius, 0.);
+        assert_eq!(config.theme.radius.base, gpui_kit::px(0.));
+        assert_eq!(config.theme.mode, gpuicn::theme::ThemeMode::Light);
         assert_eq!((config.width, config.lines), (640., 12));
         assert_eq!(config.overlay.a, 0.);
         assert_eq!(config.terminal, Some(vec!["alacritty".to_string(), "-e".to_string()]));

@@ -1,26 +1,31 @@
 //! The menu: shadcn/ui's command menu in a dialog, drawn over a full-screen overlay.
 //!
-//! Sizes follow the classic ("vega") style of shadcn/ui's `Command` and `Dialog`: a panel a
-//! third of the way down the screen, `rounded-xl p-1` with a `ring-1 ring-foreground/10`;
-//! a search field `h-8 rounded-lg bg-input/30`; rows `px-2 py-1.5 text-sm rounded-lg`, the
-//! chosen one `bg-muted`; group headings `px-2 py-1.5 text-xs font-medium`.
+//! Built from gpuicn, the shadcn/ui components for GPUI, laid out as its `Command` palette
+//! in a `command_dialog_popup`: the dialog surface, the search field (gpuicn's `Input`
+//! with a search icon, over a `border-b`), a group heading, rows `h-8 px-2 rounded-md`,
+//! the chosen one `bg-muted`, and the empty state. The rows themselves are drawn here:
+//! gpuicn's `Command` filters with its own matcher and draws plain labels, while the menu
+//! ranks with nucleo, draws the matched letters in bold and application icons as images,
+//! and shows as many rows as `lines` asks.
 
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
-use gpui::{
-    Animation, AnimationExt, App, Context, Entity, Focusable, FontWeight,
-    HighlightStyle, ImageSource, KeyBinding, MouseButton, MouseDownEvent, Render, ScrollStrategy,
-    SharedString, StyledText, UniformListScrollHandle, Window, actions, div, ease_out_quint, img,
-    prelude::*, px, svg, uniform_list,
+use gpui_icons::{LucideIcon, lucide};
+use gpui_kit::base::input::{DeleteToBeginningOfLine, DeleteToPreviousWordStart, Paste};
+use gpui_kit::{
+    Animation, AnimationExt, App, Context, Entity, FontWeight, HighlightStyle, ImageSource, KeyBinding,
+    MouseButton, MouseDownEvent, Render, ScrollStrategy, SharedString, StyledText, Subscription,
+    UniformListScrollHandle, Window, actions, div, ease_out_quint, img, prelude::*, px, relative,
+    uniform_list,
 };
+use gpuicn::input::{Input, InputEvent, InputState};
+use gpuicn::theme::{UiText, UiTheme, locale, primitives::surface};
 
 use crate::entry::{Entry, Icon};
-use crate::input::TextInput;
 use crate::matcher::{self, Matched};
-use crate::theme::{Theme, fade};
 
 actions!(
     menu,
@@ -29,17 +34,15 @@ actions!(
 
 const CONTEXT: &str = "Menu";
 
-/// `h-8` + `py-1.5` text rows: 20 pixels of text and 6 above and below.
-const ROW_HEIGHT: f32 = 32.;
-const TEXT_SIZE: f32 = 14.;
-const LINE_HEIGHT: f32 = 20.;
-/// Line icons are `size-4`; application and window icons get a little more room.
-const LINE_ICON: f32 = 16.;
-/// Images are made at this size exactly, so they are drawn pixel for pixel.
+/// Application and window icons are made at this size exactly, so they are drawn pixel
+/// for pixel; line icons sit in a tile of the same size.
 const APP_ICON: f32 = crate::icon::SIZE;
 
 pub fn bind_keys(cx: &mut App) {
-    let context = Some(CONTEXT);
+    // The search field has the focus, and gpuicn's input binds Enter, Escape, Up, Down,
+    // Tab and Page Up/Down for itself. These are scoped to the menu's input and bound after
+    // the input's own, so they win there.
+    let context = Some("Menu > Input");
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, context),
         KeyBinding::new("ctrl-n", SelectNext, context),
@@ -57,6 +60,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Cancel, context),
         KeyBinding::new("ctrl-g", Cancel, context),
         KeyBinding::new("ctrl-[", Cancel, context),
+        // A shell's editing keys, which the input does not bind.
+        KeyBinding::new("ctrl-w", DeleteToPreviousWordStart, context),
+        KeyBinding::new("ctrl-u", DeleteToBeginningOfLine, context),
+        KeyBinding::new("shift-insert", Paste, context),
     ]);
 }
 
@@ -70,7 +77,7 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// Everything a menu shows.
+/// Everything a menu shows. Colors, radius and font come from the installed gpuicn theme.
 pub struct Spec {
     pub entries: Arc<Vec<Entry>>,
     /// Score added to each entry, from history.
@@ -79,35 +86,40 @@ pub struct Spec {
     pub placeholder: SharedString,
     pub query: String,
     pub lines: usize,
-    pub theme: Theme,
-    pub font_family: SharedString,
     pub width: f32,
-    pub overlay: gpui::Hsla,
+    pub overlay: gpui_kit::Hsla,
 }
 
 pub struct Menu {
     spec: Spec,
-    input: Entity<TextInput>,
+    input: Entity<InputState>,
     matched: Vec<Matched>,
     selected: usize,
     last_query: String,
     scroll: UniformListScrollHandle,
     outcome: Option<Sender<Outcome>>,
     focused_once: bool,
+    _input_events: Subscription,
 }
 
 impl Menu {
-    pub fn new(spec: Spec, outcome: Sender<Outcome>, cx: &mut Context<Self>) -> Self {
-        let theme = spec.theme;
+    pub fn new(spec: Spec, outcome: Sender<Outcome>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = spec.placeholder.clone();
         let query = spec.query.clone();
         let input = cx.new(|cx| {
-            TextInput::new(placeholder, theme.muted_foreground, fade(theme.popover_foreground, 0.2), &query, cx)
+            let mut input = InputState::new(window, cx).placeholder(placeholder);
+            // Unlike `default_value`, this puts the caret after the text.
+            input.set_value(query.clone(), window, cx);
+            input
         });
         // No closing when the window loses the focus: GPUI cannot tell a real loss from the
         // window manager's grab around a key binding, which closed the menu the moment the
         // keys were let go. The menu holds the keyboard and covers the screen instead.
-        cx.observe(&input, |menu, _, cx| menu.refilter(cx)).detach();
+        let input_events = cx.subscribe(&input, |menu, _, event, cx| {
+            if let InputEvent::Change = event {
+                menu.refilter(cx);
+            }
+        });
 
         let matched = matcher::filter(&spec.entries, &query, &spec.bonus);
         Self {
@@ -119,11 +131,12 @@ impl Menu {
             scroll: UniformListScrollHandle::new(),
             outcome: Some(outcome),
             focused_once: false,
+            _input_events: input_events,
         }
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let query = self.input.read(cx).text().to_string();
+        let query = self.input.read(cx).value().to_string();
         if query == self.last_query {
             return;
         }
@@ -198,13 +211,13 @@ impl Menu {
         }
     }
 
-    fn row(&self, position: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = self.spec.theme;
+    /// One row, as gpuicn's `Command` draws an item: `h-8 px-2 gap-2 rounded-md`, the
+    /// chosen one `bg-muted text-foreground`, a muted description at the trailing edge.
+    fn row(&self, position: usize, theme: &UiTheme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let colors = theme.colors;
         let matched = &self.matched[position];
         let entry = &self.spec.entries[matched.index];
         let selected = position == self.selected;
-        let foreground = if selected { theme.selected_fg } else { theme.popover_foreground };
-        let muted = if selected { theme.selected_fg } else { theme.muted_foreground };
 
         let icon = entry.icon.as_ref().map(|icon| match icon {
             Icon::Image(image) => {
@@ -212,17 +225,21 @@ impl Menu {
             }
             // A line icon in a tile the size of an application icon, so commands and
             // windows without an icon line up with, and weigh the same as, applications.
-            Icon::Builtin(path) => div()
+            Icon::Builtin(icon) => div()
                 .flex_none()
                 .size(px(APP_ICON))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px((theme.radius * 0.6).round()))
+                .rounded(theme.radius.sm)
                 .border_1()
-                .border_color(theme.border)
-                .bg(if selected { theme.popover } else { theme.selected_bg })
-                .child(svg().path(*path).size(px(LINE_ICON)).text_color(muted))
+                .border_color(colors.border)
+                .bg(if selected { colors.popover } else { colors.muted })
+                .child(lucide(*icon).size(theme.space(4.)).text_color(if selected {
+                    colors.foreground
+                } else {
+                    colors.muted_foreground
+                }))
                 .into_any_element(),
         });
         let highlight = HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
@@ -233,19 +250,28 @@ impl Menu {
         div()
             .id(position)
             .w_full()
-            .h(px(ROW_HEIGHT))
-            .px_2()
+            .h(theme.space(8.))
+            .px(theme.space(2.))
             .flex()
             .items_center()
-            .gap_2()
-            .rounded(px(theme.radius))
-            .text_color(foreground)
-            .when(selected, |row| row.bg(theme.selected_bg))
+            .gap(theme.space(2.))
+            .rounded(theme.radius.md)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .cursor_pointer()
+            .when(selected, |row| row.bg(colors.muted).text_color(colors.foreground))
             .children(icon)
-            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(label))
             .children(entry.detail.clone().map(|detail| {
-                // `CommandShortcut`: `ml-auto text-xs tracking-widest text-muted-foreground`.
-                div().flex_none().text_xs().text_color(muted).child(detail)
+                div()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .max_w(relative(0.5))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_size(theme.text(12.))
+                    .text_color(colors.muted_foreground)
+                    .child(detail)
             }))
             .on_mouse_move(cx.listener(move |menu, _, _, cx| {
                 if menu.selected != position {
@@ -264,7 +290,7 @@ impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focused_once {
             self.focused_once = true;
-            window.focus(&self.input.focus_handle(cx), cx);
+            self.input.update(cx, |input, cx| input.focus(window, cx));
             // An override-redirect window gets no focus from the window manager: take the keyboard.
             if let Some(id) = crate::x11::window_id(window) {
                 crate::x11::take_keyboard(id);
@@ -274,7 +300,8 @@ impl Render for Menu {
             crate::icon::set_scale(window.scale_factor());
         }
 
-        let theme = self.spec.theme;
+        let theme = UiTheme::read(cx).clone();
+        let colors = theme.colors;
         let screen = window.viewport_size();
         let width = self.spec.width.min(f32::from(screen.width) - 32.).round();
         // Whole pixels, so icons made at their exact size are not drawn between pixels.
@@ -283,51 +310,60 @@ impl Render for Menu {
         let top = (f32::from(screen.height) / 3.).round();
         let rows = self.matched.len().min(self.spec.lines);
 
+        // `CommandInput`: the search icon and gpuicn's input, without its own frame.
         let search = div()
-            .p_1()
-            .pb_0()
+            .flex()
+            .items_center()
+            .gap(theme.space(2.))
+            .h(theme.space(9.))
+            .px(theme.space(3.))
+            .border_b_1()
+            .border_color(colors.border)
             .child(
-                div()
-                    .h_8()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .rounded(px(theme.radius))
-                    .border_1()
-                    .border_color(theme.input_border)
-                    .bg(theme.input_bg)
-                    .child(
-                        svg()
-                            .path("icons/search.svg")
-                            .flex_none()
-                            .size(px(LINE_ICON))
-                            .text_color(fade(theme.popover_foreground, 0.5)),
-                    )
-                    .child(self.input.clone()),
-            );
+                lucide(LucideIcon::Search).size(theme.space(4.)).flex_shrink_0().text_color(colors.muted_foreground),
+            )
+            .child(Input::new(&self.input).aria_label(self.spec.placeholder.clone()).bordered(false).px_0());
 
         let results = if self.matched.is_empty() {
-            div().py_6().text_center().child("No results found.").into_any_element()
+            // `CommandEmpty`.
+            div()
+                .py(theme.space(6.))
+                .text_center()
+                .text_size(theme.text(14.))
+                .text_color(colors.muted_foreground)
+                .child(locale::text(cx, UiText::NoResults))
+                .into_any_element()
         } else {
+            let row_theme = theme.clone();
             let list = uniform_list(
                 "entries",
                 self.matched.len(),
-                cx.processor(|menu, range: Range<usize>, _, cx| range.map(|position| menu.row(position, cx)).collect()),
+                cx.processor(move |menu, range: Range<usize>, _, cx| {
+                    range.map(|position| menu.row(position, &row_theme, cx)).collect()
+                }),
             )
             .track_scroll(&self.scroll)
             .w_full()
-            .h(px(rows as f32 * ROW_HEIGHT));
+            .h(theme.space(8.) * rows as f32);
             div()
-                .p_1()
+                .p(theme.space(1.))
                 .children(self.spec.heading.clone().map(|heading| {
-                    div().px_2().py_1p5().text_xs().font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(heading)
+                    // `CommandGroup`'s heading.
+                    div()
+                        .h(theme.space(8.))
+                        .px(theme.space(2.))
+                        .pt(theme.space(2.5))
+                        .text_size(theme.text(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.muted_foreground)
+                        .child(heading)
                 }))
                 .child(list)
                 .into_any_element()
         };
 
-        let panel = div()
+        // `command_dialog_popup`: the dialog surface, `rounded-xl shadow-lg`.
+        let panel = surface::modal(div(), &theme)
             .id("panel")
             .absolute()
             .top(px(top))
@@ -335,12 +371,6 @@ impl Render for Menu {
             .w(px(width))
             .flex()
             .flex_col()
-            .p_1()
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .rounded(px(theme.radius + 4.))
-            .border_1()
-            .border_color(theme.ring)
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(search)
@@ -352,9 +382,8 @@ impl Render for Menu {
             .size_full()
             .relative()
             .bg(self.spec.overlay)
-            .font_family(self.spec.font_family.clone())
-            .text_size(px(TEXT_SIZE))
-            .line_height(px(LINE_HEIGHT))
+            .font_family(theme.fonts.body.clone())
+            .text_size(theme.text(14.))
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(Self::select_next_page))
